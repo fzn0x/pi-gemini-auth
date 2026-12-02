@@ -38,6 +38,7 @@ export function storeFiles(dir: string) {
     models: join(dir, "models-cache.json"),
     pid: join(dir, "rotator.pid"),
     log: join(dir, "rotator.log"),
+    update: join(dir, "update-check.json"),
   };
 }
 

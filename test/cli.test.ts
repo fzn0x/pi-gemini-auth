@@ -22,6 +22,7 @@ before(async () => {
   g = await startMockGoogle();
   process.env.PGA_ENDPOINTS = g.url;
   process.env.PGA_TOKEN_URL = `${g.url}/token`;
+  process.env.PI_GEMINI_AUTH_NO_UPDATE_CHECK = "1";
   home = await mkdtemp(join(tmpdir(), "pga-home-"));
   await saveAccounts(home, [{ email: "a@x", refreshToken: "rt-a", projectId: "p-a", addedAt: "" }]);
   apiKey = (await loadConfig(home)).apiKey;
@@ -34,6 +35,7 @@ before(async () => {
 after(async () => {
   delete process.env.PGA_ENDPOINTS;
   delete process.env.PGA_TOKEN_URL;
+  delete process.env.PI_GEMINI_AUTH_NO_UPDATE_CHECK;
   server.closeAllConnections();
   await new Promise((r) => server.close(r));
   await g.close();
@@ -189,4 +191,69 @@ test("config.json gets a generated key on first use and keeps it", async () => {
   assert.match(a.apiKey, /^pga-/);
   assert.equal(a.apiKey, b.apiKey);
   assert.equal(a.port, 51300);
+});
+
+/** A stand-in npm registry that answers /pi-gemini-auth/latest and records the requests. */
+async function fakeRegistry(version: string) {
+  const hits: string[] = [];
+  const srv = http.createServer((req, res) => {
+    hits.push(req.url ?? "");
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ name: "pi-gemini-auth", version }));
+  });
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", () => r()));
+  const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+  return { url, hits, close: () => new Promise((r) => srv.close(r)) };
+}
+
+/** Run with update checks on: they are off for the rest of this file, and in CI. */
+async function withUpdateChecks<T>(registry: string, fn: () => Promise<T>): Promise<T> {
+  const names = ["PI_GEMINI_AUTH_NO_UPDATE_CHECK", "CI", "PI_GEMINI_AUTH_REGISTRY"] as const;
+  const saved = names.map((k) => process.env[k]);
+  delete process.env.PI_GEMINI_AUTH_NO_UPDATE_CHECK;
+  delete process.env.CI;
+  process.env.PI_GEMINI_AUTH_REGISTRY = registry;
+  try {
+    return await fn();
+  } finally {
+    names.forEach((k, i) => {
+      const v = saved[i];
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    });
+  }
+}
+
+test("commands end with a notice when npm has a newer release, asking npm once a day", async () => {
+  const reg = await fakeRegistry("99.0.0");
+  const dir = await mkdtemp(join(tmpdir(), "pga-upd-"));
+  try {
+    await withUpdateChecks(reg.url, async () => {
+      let r = await quiet(() => main(["logout", "nobody@x", "--home", dir]));
+      assert.equal(r.code, 1);
+      assert.match(r.out, /pi-gemini-auth 99\.0\.0 is out \(you have \d+\.\d+\.\d+\)/);
+      assert.match(r.out, /npm install -g pi-gemini-auth@latest/);
+      assert.deepEqual(reg.hits, ["/pi-gemini-auth/latest"]);
+
+      r = await quiet(() => main(["accounts", "--home", dir, "--port", "1"]));
+      assert.match(r.out, /99\.0\.0 is out/);
+      assert.equal(reg.hits.length, 1, "the saved answer is reused within a day");
+
+      r = await quiet(() => main(["version", "--home", dir]));
+      assert.doesNotMatch(r.out, /is out/);
+    });
+  } finally {
+    await reg.close();
+  }
+});
+
+test("no notice when this is the latest release", async () => {
+  const reg = await fakeRegistry("0.0.0");
+  const dir = await mkdtemp(join(tmpdir(), "pga-upd-"));
+  try {
+    const r = await withUpdateChecks(reg.url, () => quiet(() => main(["logout", "nobody@x", "--home", dir])));
+    assert.equal(reg.hits.length, 1);
+    assert.doesNotMatch(r.out, /is out/);
+  } finally {
+    await reg.close();
+  }
 });
