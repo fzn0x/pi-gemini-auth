@@ -537,9 +537,10 @@ export async function main(argv: string[]): Promise<number> {
     return 1;
   }
   // Asked while the command runs, told after it, so the notice is the last thing on screen.
-  // `start` looks by itself because it keeps running; version and help stay instant.
-  const quick = ["start", "serve", "version", "help"].includes(o.command);
-  const update = quick || updateCheckDisabled() ? undefined : checkForUpdate({ home: o.home });
+  // A foreground `start` keeps running and logs it itself; version and help stay instant.
+  const foreground = (o.command === "start" || o.command === "serve") && !o.detach;
+  const skip = foreground || o.command === "version" || o.command === "help";
+  const update = skip || updateCheckDisabled() ? undefined : checkForUpdate({ home: o.home });
   const code = await run(o);
   const found = await update;
   if (found) tellUpdate(found);
