@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Actions > CI > Run workflow, for when a push event is lost (as in the 2026-12-02
+  # GitHub outage, when main's v0.1.0 commit never got a run).
+  workflow_dispatch:
 
 permissions:
   contents: read
