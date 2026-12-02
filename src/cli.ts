@@ -12,6 +12,7 @@ import { buildPiModels, pickTestModel } from "./pi/models.ts";
 import { Rotator } from "./rotator.ts";
 import { createRotatorServer } from "./server.ts";
 import { homeDir, loadAccounts, loadConfig, patchAccount, removeAccount, type Strategy, storeFiles, upsertAccount } from "./store.ts";
+import { checkForUpdate, RESTART_HINT, type Update, updateCheckDisabled, updateMessage } from "./update.ts";
 import { VERSION } from "./version.ts";
 
 const DEFAULT_PROVIDER = "gemini-rotator";
@@ -248,6 +249,7 @@ async function cmdLogout(o: Options): Promise<number> {
 // ── Rotator ─────────────────────────────────────────────────────────────
 
 const stamp = () => new Date().toTimeString().slice(0, 8);
+const UPDATE_LOOK_EVERY_MS = 6 * 60 * 60 * 1000;
 
 async function cmdStart(o: Options): Promise<number> {
   const { url, port, host } = await endpoint({ ...o, url: undefined });
@@ -299,9 +301,23 @@ async function cmdStart(o: Options): Promise<number> {
     (err: unknown) => log(`Could not list models yet: ${err instanceof Error ? err.message : err}`),
   );
 
+  // The rotator often runs for days in the background, so it looks again every few hours
+  // (npm itself is asked at most once a day) and says so once per new version.
+  let announced = "";
+  const lookForUpdate = async () => {
+    const update = await checkForUpdate({ home: o.home });
+    if (!update || update.latest === announced) return;
+    announced = update.latest;
+    log(`${updateMessage(update)}. ${RESTART_HINT}`);
+  };
+  const updateTimer = updateCheckDisabled() ? undefined : setInterval(lookForUpdate, UPDATE_LOOK_EVERY_MS);
+  updateTimer?.unref();
+  if (updateTimer) void lookForUpdate();
+
   return new Promise<number>((resolve) => {
     const shutdown = () => {
       log("Shutting down");
+      clearInterval(updateTimer);
       server.close();
       server.closeAllConnections();
       const own = readPid(o.home) === process.pid;
@@ -511,6 +527,23 @@ export async function main(argv: string[]): Promise<number> {
     console.log(HELP);
     return 1;
   }
+  // Asked while the command runs, told after it, so the notice is the last thing on screen.
+  // `start` looks by itself because it keeps running; version and help stay instant.
+  const quick = ["start", "serve", "version", "help"].includes(o.command);
+  const update = quick || updateCheckDisabled() ? undefined : checkForUpdate({ home: o.home });
+  const code = await run(o);
+  const found = await update;
+  if (found) tellUpdate(found);
+  return code;
+}
+
+function tellUpdate(u: Update): void {
+  console.log("");
+  warn(updateMessage(u));
+  info(RESTART_HINT);
+}
+
+async function run(o: Options): Promise<number> {
   try {
     switch (o.command) {
       case "setup":
