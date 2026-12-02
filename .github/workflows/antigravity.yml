@@ -1,0 +1,66 @@
+name: antigravity
+
+# Our request headers claim an Antigravity IDE version (PGA_ANTIGRAVITY_VERSION's default).
+# Once a week this compares it with the newest IDE release on Google's changelog. When
+# Google is ahead it opens a pull request that moves the default, after the tests pass.
+# Merging it and releasing ships the new headers; installs then see the update notice.
+#
+# Opening the pull request needs Settings > Actions > General > "Allow GitHub Actions to
+# create and approve pull requests". Without it the run fails and names the new version.
+
+on:
+  schedule:
+    - cron: "23 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: antigravity
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Compare with the changelog
+        id: v
+        run: node scripts/antigravity-version.ts >> "$GITHUB_OUTPUT"
+      - name: Open a pull request
+        if: steps.v.outputs.newer == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT: ${{ steps.v.outputs.current }}
+          LATEST: ${{ steps.v.outputs.latest }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          branch="chore/antigravity-ide-$LATEST"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "$branch already exists; nothing to do."
+            exit 0
+          fi
+          node scripts/antigravity-version.ts --write
+          npm ci
+          npm run check
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "fix(google): claim antigravity ide $LATEST in request headers"
+          git push origin "$branch"
+          body="Google's changelog lists Antigravity IDE $LATEST; our request headers claim $CURRENT. This moves the default of \`PGA_ANTIGRAVITY_VERSION\`.
+
+          Tests passed in $RUN_URL. Pull requests opened by this workflow do not start CI by themselves: close and reopen this one to run it.
+
+          After merging, release as usual so installs get the update notice."
+          if ! gh pr create --base main --head "$branch" --title "fix(google): claim antigravity ide $LATEST in request headers" --body "$body"; then
+            git push origin --delete "$branch"
+            echo "::error::Antigravity IDE $LATEST is out (headers claim $CURRENT), but the pull request could not be opened. Allow GitHub Actions to create pull requests in Settings > Actions > General, or run: node scripts/antigravity-version.ts --write"
+            exit 1
+          fi
