@@ -11,6 +11,10 @@ name: release
 # publishing is set up for this package: on npmjs.com, pi-gemini-auth > Settings >
 # Trusted publishing > GitHub Actions, repository fzn0x/pi-gemini-auth, workflow
 # release.yml. No token or secret is stored here.
+#
+# Dry run, before opening a release pull request: Actions > release > Run workflow with
+# an existing tag and "dry run" ticked. Every step runs except creating the release and
+# staging the package; the npm job builds and packs instead.
 
 on:
   push:
@@ -20,12 +24,17 @@ on:
       tag:
         description: "Existing tag to release again, e.g. v0.1.0"
         required: true
+      dry_run:
+        description: "Dry run: create no release and publish nothing"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 env:
   TAG: ${{ inputs.tag || github.ref_name }}
+  DRY_RUN: ${{ inputs.dry_run == true }}
 
 jobs:
   check:
@@ -58,11 +67,15 @@ jobs:
       - name: Notes from CHANGELOG.md
         run: |
           ver="${TAG#v}"
-          awk -v want="## [$ver]" '
-            index($0, want) == 1 { found = 1; next }
-            found && /^## \[/ { exit }
-            found { print }
-          ' CHANGELOG.md > notes.md
+          : > notes.md
+          # Tags from before CHANGELOG.md existed (v0.0.1) get the plain note below.
+          if [ -f CHANGELOG.md ]; then
+            awk -v want="## [$ver]" '
+              index($0, want) == 1 { found = 1; next }
+              found && /^## \[/ { exit }
+              found { print }
+            ' CHANGELOG.md > notes.md
+          fi
           [ -n "$(tr -d '[:space:]' < notes.md)" ] || echo "Release $TAG" > notes.md
           printf '\nnpm: https://www.npmjs.com/package/pi-gemini-auth/v/%s\n' "$ver" >> notes.md
           cat notes.md
@@ -70,7 +83,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if [ "$DRY_RUN" = true ]; then
+            echo "Dry run: $TAG would get a release with the notes above."
+          elif gh release view "$TAG" >/dev/null 2>&1; then
             echo "$TAG already has a release; its notes are left as they are."
           else
             gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md
@@ -78,7 +93,7 @@ jobs:
 
   npm:
     needs: check
-    if: ${{ vars.NPM_PUBLISH == 'true' }}
+    if: ${{ vars.NPM_PUBLISH == 'true' || inputs.dry_run == true }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -99,6 +114,11 @@ jobs:
       - name: npm stage publish
         run: |
           ver="$(node -p "require('./package.json').version")"
+          if [ "$DRY_RUN" = true ]; then
+            echo "Dry run with npm $(npm --version): pi-gemini-auth $ver would be staged with these files."
+            npm pack --dry-run
+            exit 0
+          fi
           if npm view "pi-gemini-auth@$ver" version >/dev/null 2>&1; then
             echo "pi-gemini-auth $ver is already on npm"
             exit 0
