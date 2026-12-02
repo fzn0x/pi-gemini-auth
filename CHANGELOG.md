@@ -4,6 +4,8 @@ All notable changes to pi-gemini-auth. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-03
+
 ### Added
 
 - Update notice: every command ends with a line when a newer pi-gemini-auth is on npm, and the rotator logs it while it runs. npm is asked at most once a day. Turn it off with `PI_GEMINI_AUTH_NO_UPDATE_CHECK=1` ([#1](https://github.com/fzn0x/pi-gemini-auth/issues/1)).
@@ -22,5 +24,6 @@ First release.
 - Background mode (`start --detach`, `stop`) and a quota view (`accounts --check`).
 - No runtime dependencies, Node 20+.
 
-[Unreleased]: https://github.com/fzn0x/pi-gemini-auth/compare/v0.0.1...HEAD
+[Unreleased]: https://github.com/fzn0x/pi-gemini-auth/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/fzn0x/pi-gemini-auth/compare/v0.0.1...v0.1.0
 [0.0.1]: https://github.com/fzn0x/pi-gemini-auth/releases/tag/v0.0.1
