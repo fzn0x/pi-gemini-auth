@@ -1,6 +1,6 @@
 {
   "name": "pi-gemini-auth",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "A small local rotator that serves your Google Antigravity accounts to the Pi coding agent over an OpenAI-compatible API.",
   "license": "MIT",
   "repository": {
