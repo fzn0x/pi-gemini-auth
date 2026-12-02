@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm pack --dry-run
+
+  node20:
+    # The package promises Node 20+. Tests run the TypeScript sources and need a current
+    # Node, so build with one and then run the compiled CLI on Node 20.
+    name: runs on node 20
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node bin/pi-gemini-auth.js --version
+      - run: node bin/pi-gemini-auth.js --help
+      - name: A command with the update check on
+        run: |
+          code=0
+          env -u CI node bin/pi-gemini-auth.js logout nobody@example.com --home "$RUNNER_TEMP/pga" || code=$?
+          test "$code" -eq 1
+          cat "$RUNNER_TEMP/pga/update-check.json"
