@@ -238,6 +238,10 @@ test("commands end with a notice when npm has a newer release, asking npm once a
       assert.match(r.out, /99\.0\.0 is out/);
       assert.equal(reg.hits.length, 1, "the saved answer is reused within a day");
 
+      // The test rotator answers on `port`, so this returns at once with "already running".
+      r = await quiet(() => main(["start", "--detach", "--home", dir, "--port", String(port)]));
+      assert.match(r.out, /already running[\s\S]*99\.0\.0 is out/);
+
       r = await quiet(() => main(["version", "--home", dir]));
       assert.doesNotMatch(r.out, /is out/);
     });
