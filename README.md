@@ -82,6 +82,7 @@ Everything lives in `~/.pi-gemini-auth/`, written atomically with `0600` permiss
 | `accounts.json`              | Email, refresh token and Cloud Code project per account |
 | `config.json`                | Port, host, rotation strategy and the generated API key |
 | `models-cache.json`          | Last model list from Google                             |
+| `update-check.json`          | Last npm check for a newer release, and its answer      |
 | `rotator.log`, `rotator.pid` | Background rotator output and process id                |
 
 Pi's `models.json` and `auth.json` are backed up (`*.bak-<time>`) before every change. Only our provider and the old placeholder entries are touched.
@@ -110,6 +111,17 @@ The rotator speaks the OpenAI Chat Completions API, so other clients can use it 
 
 The request headers mimic the Antigravity IDE. If Google changes them, override without a new release: `PGA_ANTIGRAVITY_VERSION`, `PGA_USER_AGENT`, `PGA_API_CLIENT`, `PGA_CLIENT_METADATA`, `PGA_ENDPOINTS` (comma-separated), `PGA_CLIENT_ID`, `PGA_CLIENT_SECRET`.
 
+## Updates
+
+New Antigravity IDE versions reach you as new releases. A weekly job compares the IDE version our headers claim with Google's changelog and proposes the change when Google is ahead. When a newer pi-gemini-auth is on npm, every command ends with a notice and the rotator logs it:
+
+```
+! pi-gemini-auth 0.1.0 is out (you have 0.0.1). Update: npm install -g pi-gemini-auth@latest
+  After updating, restart a running rotator: pi-gemini-auth stop, then pi-gemini-auth start --detach
+```
+
+npm is asked at most once a day. `setup` and `status` also warn when the rotator still running is older than the installed CLI. Turn the check off with `PI_GEMINI_AUTH_NO_UPDATE_CHECK=1` or `NO_UPDATE_NOTIFIER=1`; it is off in CI. `PI_GEMINI_AUTH_REGISTRY` points it at an npm mirror.
+
 ## Development
 
 Written in TypeScript; no runtime dependencies. Node 22.18+ runs the sources and tests directly; the published package ships compiled JavaScript that runs on Node 20+.
@@ -119,7 +131,10 @@ npm install
 npm test            # node:test against a mock Google, no network
 npm run typecheck
 npm run build       # dist/, used by bin/pi-gemini-auth.js
+node scripts/antigravity-version.ts   # our Antigravity IDE version against Google's changelog
 ```
+
+Releasing: a `chore: release vX.Y.Z` pull request bumps `package.json` and moves the `[Unreleased]` notes in `CHANGELOG.md` under the new version. Once it is merged, tag that commit `vX.Y.Z` and push the tag. The [release workflow](.github/workflows/release.yml) runs the tests, creates the GitHub release from the changelog and stages the npm package, which goes live after a maintainer approves it with 2FA.
 
 ## Note
 
