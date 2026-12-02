@@ -257,3 +257,20 @@ test("no notice when this is the latest release", async () => {
     await reg.close();
   }
 });
+
+test("status warns when the running rotator is older than this install", async () => {
+  const old = http.createServer((req, res) => {
+    const body = req.url === "/health" ? { name: "pi-gemini-auth", version: "0.0.0", accounts: 1 } : { object: "list", data: [] };
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+  });
+  await new Promise<void>((r) => old.listen(0, "127.0.0.1", () => r()));
+  try {
+    const oldPort = (old.address() as { port: number }).port;
+    const pi = await fresh();
+    const { out } = await quiet(() => main(["status", "--home", home, "--port", String(oldPort), "--pi-dir", pi]));
+    assert.match(out, /The running rotator is 0\.0\.0, but \d+\.\d+\.\d+ is installed/);
+    assert.match(out, /pi-gemini-auth stop, then pi-gemini-auth start --detach/);
+  } finally {
+    old.close();
+  }
+});

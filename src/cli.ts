@@ -12,7 +12,7 @@ import { buildPiModels, pickTestModel } from "./pi/models.ts";
 import { Rotator } from "./rotator.ts";
 import { createRotatorServer } from "./server.ts";
 import { homeDir, loadAccounts, loadConfig, patchAccount, removeAccount, type Strategy, storeFiles, upsertAccount } from "./store.ts";
-import { checkForUpdate, RESTART_HINT, type Update, updateCheckDisabled, updateMessage } from "./update.ts";
+import { checkForUpdate, isNewer, RESTART_HINT, type Update, updateCheckDisabled, updateMessage } from "./update.ts";
 import { VERSION } from "./version.ts";
 
 const DEFAULT_PROVIDER = "gemini-rotator";
@@ -151,6 +151,13 @@ async function endpoint(o: Options): Promise<{ url: string; apiKey: string; port
   const host = o.host ?? cfg.host;
   const local = host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host;
   return { url: o.url ?? `http://${local.includes(":") ? `[${local}]` : local}:${port}`, apiKey: o.apiKey ?? cfg.apiKey, port, host };
+}
+
+/** After an update the background rotator keeps running the old code until it restarts. */
+function warnIfStale(rotatorVersion: string): void {
+  if (!isNewer(VERSION, rotatorVersion)) return;
+  warn(`The running rotator is ${rotatorVersion}, but ${VERSION} is installed.`);
+  info("Restart it: pi-gemini-auth stop, then pi-gemini-auth start --detach");
 }
 
 function serverArgs(o: Options): string[] {
@@ -344,7 +351,7 @@ async function cmdStop(o: Options): Promise<number> {
 
 // ── Pi ──────────────────────────────────────────────────────────────────
 
-async function ensureRotator(o: Options, url: string): Promise<{ baseUrl: string; accounts: number } | undefined> {
+async function ensureRotator(o: Options, url: string): Promise<{ baseUrl: string; version: string; accounts: number } | undefined> {
   try {
     return await checkHealth(url);
   } catch (err) {
@@ -385,6 +392,7 @@ async function cmdSetup(o: Options): Promise<number> {
     return 1;
   }
   ok(`Rotator reachable at ${health.baseUrl} (${health.accounts} account(s), ${listed.length} models)`);
+  if (!o.url) warnIfStale(health.version);
 
   // 2. Models
   const piModels = buildPiModels(listed, o.models);
@@ -483,6 +491,7 @@ async function cmdStatus(o: Options): Promise<number> {
     const health = await checkHealth(base);
     const listed = await fetchModels(health.baseUrl, key);
     ok(`Rotator ${health.version} reachable at ${health.baseUrl} (${listed.length} models)`);
+    if (!o.url) warnIfStale(health.version);
     if (s.provider) {
       const live = new Set(listed.map((m) => (m as { id: string }).id));
       const stale = (s.provider.models ?? []).filter((m) => !live.has(m.id));
